@@ -13,6 +13,8 @@
 
 set -uo pipefail
 
+# bin/run-program.sh sends this line before the program starts.
+launched=$'@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\n'
 exit_code=0
 
 function report {
@@ -49,6 +51,7 @@ function check {
   exec 3< "${pipe_dir}/calls" 4> "${pipe_dir}/replies"
   while IFS= read -r line <&3; do
     calls+="${line}"$'\n'
+    [[ "${line}" == @* ]] && continue
     printf '%b\n' "${1:-ok}" >&4
     shift || true
   done
@@ -73,19 +76,19 @@ report "${name}" "output" "" "${build_output}" &&
   echo "${name}: passed"
 
 check "calls carry their lines and replies reach the program" \
-  $'program_started\t0\nmove\t2\ncan_move\t3\nturn_left\t4\nmove\t13\nmove\t13\n' "finished" 3 \
+  "${launched}"$'program_started\t0\nmove\t2\ncan_move\t3\nturn_left\t4\nmove\t13\nmove\t13\n' "finished" 3 \
   'ok' 'ok' 'ok\ttrue'
 
 check "a false reply takes the other branch" \
-  $'program_started\t0\nmove\t2\ncan_move\t3\nturn_right\t6\nmove\t13\nmove\t13\n' "finished" 3 \
+  "${launched}"$'program_started\t0\nmove\t2\ncan_move\t3\nturn_right\t6\nmove\t13\nmove\t13\n' "finished" 3 \
   'ok' 'ok' 'ok\tfalse'
 
 check "an error reply stops the program with exit code 1" \
-  $'program_started\t0\nmove\t2\n' "" 1 \
+  "${launched}"$'program_started\t0\nmove\t2\n' "" 1 \
   'ok' 'error\tYou walked into a wall'
 
 check "a done reply stops the program with exit code 0" \
-  $'program_started\t0\nmove\t2\n' "" 0 \
+  "${launched}"$'program_started\t0\nmove\t2\n' "" 0 \
   'ok' 'done'
 
 program_dir="$(copy_program syntax-error)"
