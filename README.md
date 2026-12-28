@@ -77,3 +77,10 @@ The host registers a function, `worlds_call`, which writes a world call on the c
 The world's interop layer uses it when it is registered, so calls and trace events go through one buffer and stay in order.
 
 A program that runs `trace off` (or another `trace` setting) stops its own line events.
+
+### Stdout per line
+
+`worlds-host` also catches each `say` through the `RXSIO` exit, and sends it as `@stdout_written` with the line of `main.rexx` that is running, in place of printing it.
+A `say` inside a world's routine names the line that called it.
+Output written with `lineout` or `charout` bypasses the exit and reaches standard output, which the engine shows with no line.
+When `worlds-host` is there, both scripts add `programs.stdout_per_line` to `@launched`.
