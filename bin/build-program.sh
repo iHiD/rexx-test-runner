@@ -27,8 +27,14 @@ if [[ -z "${1:-}" ]]; then
   exit 1
 fi
 
+# The image builds worlds-host, which traces the program as it runs.
+features=$'tests.results_per_test\ttests.task_ids\tprograms.stdout'
+if command -v worlds-host > /dev/null; then
+    features+=$'\tprograms.executed_lines'
+fi
+
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\n' > "${INTEROP_CALLS}"
+    printf '@launched\t%s\n' "${features}" > "${INTEROP_CALLS}"
 fi
 
 cd "${1}" || exit 1

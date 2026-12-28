@@ -14,7 +14,11 @@
 set -uo pipefail
 
 # bin/run-program.sh sends this line before the program starts.
-launched=$'@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\n'
+features=$'tests.results_per_test\ttests.task_ids\tprograms.stdout'
+if command -v worlds-host > /dev/null; then
+  features+=$'\tprograms.executed_lines'
+fi
+launched=$'@launched\t'"${features}"$'\n'
 exit_code=0
 
 function report {
@@ -37,6 +41,7 @@ function copy_program {
 
 # Runs the built program, answers each call with the next argument (or "ok"
 # once they run out), and compares the calls, the output and the exit code.
+# The line trace's events are left out of the calls, unless TRACED is set.
 function check {
   local name="${1}" expected_calls="${2}" expected_output="${3}" expected_exit_code="${4}"
   shift 4
@@ -50,7 +55,9 @@ function check {
 
   exec 3< "${pipe_dir}/calls" 4> "${pipe_dir}/replies"
   while IFS= read -r line <&3; do
-    calls+="${line}"$'\n'
+    if [[ -n "${TRACED:-}" || ! "${line}" =~ ^@(line_started|variable_changed|lines_stopped) ]]; then
+      calls+="${line}"$'\n'
+    fi
     [[ "${line}" == @* ]] && continue
     printf '%b\n' "${1:-ok}" >&4
     shift || true
@@ -90,6 +97,30 @@ check "an error reply stops the program with exit code 1" \
 check "a done reply stops the program with exit code 0" \
   "${launched}"$'program_started\t0\nmove\t2\n' "" 0 \
   'ok' 'done'
+
+if command -v worlds-host > /dev/null; then
+  program_dir="$(copy_program lines)"
+  bin/build-program.sh "${program_dir}" > /dev/null 2>&1
+  TRACED=1 check "the trace reports each line and the variables it changes" \
+    "${launched}"$'program_started\t0\n@line_started\t2\n@line_started\t7\n@line_started\t8\n@variable_changed\t8\tcount\t2\n@line_started\t9\n@variable_changed\t9\tmoved\t0\n@line_started\t10\n@line_started\t11\nmove\t11\n@line_started\t12\n@variable_changed\t12\tmoved\t1\n@line_started\t13\n@line_started\t10\n@line_started\t11\nmove\t11\n@line_started\t12\n@variable_changed\t12\tmoved\t2\n@line_started\t13\n@line_started\t10\n@line_started\t14\n@variable_changed\t2\tsteps\t2\n@line_started\t3\nmove\t3\n@line_started\t3\nmove\t3\n@line_started\t4\n@line_started\t5\n' \
+    "walked 2" 0
+
+  program_dir="$(copy_program limit)"
+  bin/build-program.sh "${program_dir}" > /dev/null 2>&1
+  name="the trace stops after 10,000 lines and the program carries on"
+  pipe_dir="$(mktemp -d)"
+  mkfifo "${pipe_dir}/calls" "${pipe_dir}/replies"
+  INTEROP_CALLS="${pipe_dir}/calls" INTEROP_REPLIES="${pipe_dir}/replies" \
+    bin/run-program.sh "${program_dir}" > "${pipe_dir}/output" 2>&1 &
+  exec 3< "${pipe_dir}/calls" 4> "${pipe_dir}/replies"
+  events="$(while IFS= read -r line <&3; do echo "${line}"; [[ "${line}" == @* ]] || printf 'ok\n' >&4; done)"
+  exec 3<&- 4>&-
+  wait
+  report "${name}" "lines started" 10000 "$(grep -c '^@line_started' <<< "${events}")" &&
+    report "${name}" "last event" $'@lines_stopped\t3' "$(grep '^@lines' <<< "${events}")" &&
+    report "${name}" "output" "50005000" "$(cat "${pipe_dir}/output")" &&
+    echo "${name}: passed"
+fi
 
 program_dir="$(copy_program syntax-error)"
 build_output="$(bin/build-program.sh "${program_dir}" 2>&1)"
