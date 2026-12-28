@@ -61,3 +61,19 @@ The program's output, error output and exit code are Regina's own.
 [test-runners]: https://github.com/exercism/docs/tree/main/building/tooling/test-runners
 [golden]: https://ro-che.info/articles/2017-12-04-golden-tests
 [exercism]: https://exercism.org
+
+### Executed lines
+
+The image builds `worlds-host` from `host/worlds-host.c`, and `bin/run-program.sh` runs the program with it in place of `regina`.
+The host runs the program through Regina's library with `trace R` in front of its first line, so no line moves, and Regina hands it every trace line.
+For each line of `main.rexx` that runs, the host sends `@line_started` on the calls pipe.
+After each clause it reads the routine's variables from Regina's variable pool, and sends `@variable_changed` for each one that changed, naming the line that changed it.
+A variable set from a function's result is reported on the caller's line, after the function's lines.
+Names are shown as the student first wrote them, and `SIGL` and `RESULT` are left out.
+After 10,000 lines the host sends `@lines_stopped` and the program carries on.
+When `worlds-host` is there, both scripts add `programs.executed_lines` to `@launched`.
+
+The host registers a function, `worlds_call`, which writes a world call on the calls pipe and returns the reply.
+The world's interop layer uses it when it is registered, so calls and trace events go through one buffer and stay in order.
+
+A program that runs `trace off` (or another `trace` setting) stops its own line events.
