@@ -77,3 +77,15 @@ The host registers a function, `worlds_call`, which writes a world call on the c
 The world's interop layer uses it when it is registered, so calls and trace events go through one buffer and stay in order.
 
 A program that runs `trace off` (or another `trace` setting) stops its own line events.
+
+### Structured errors
+
+`bin/build-program.sh` checks `main.rexx` on its own first, so an error such as a missing `END` names a line of `main.rexx` and not the end of the joined file.
+If the check fails, `bin/syntax-error.awk` turns Regina's report into one `@error_raised` with the kind `syntax`, the line, a type such as `Error 6.3`, the message, `file` and `raw`.
+Regina's grammar errors (`Error 64.1: [Syntax error at line 2]`) have the line only in the second message, and the script reads it from there.
+
+When a program stops with a runtime error, `worlds-host` sends `@error_raised` with the kind `runtime`, the line, a type such as `Error 42.3` and its message.
+Then it sends one `@error_frame_added` for each line of `main.rexx` in Regina's traceback, innermost first.
+Each frame names the routine that holds its line, or nothing for the main program.
+Regina's error text still reaches error output unchanged.
+When `worlds-host` is there, both scripts add `programs.structured_errors` to `@launched`.
