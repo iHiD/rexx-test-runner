@@ -44,7 +44,7 @@ mkdir -p .build
 
 # main.rexx is checked on its own first, so an error such as a missing END names a line in it,
 # and not the end of the joined file.
-output="$(regina --compile main.rexx /dev/null 2>&1)"
+output="$(regina --compile ./main.rexx /dev/null 2>&1)"
 status=$?
 if [ "${status}" -ne 0 ]; then
   >&2 echo "${output}"
