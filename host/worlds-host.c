@@ -359,9 +359,22 @@ static int is_label(const char *clause) {
   return 1;
 }
 
-/* Error messages and the traceback come through the trace exit too. */
+/*
+ * Error messages and the traceback come through the trace exit too. The host
+ * keeps them, to send as @error_raised once the program has stopped:
+ *
+ *      9 +++    return m / 0
+ *      2 +++ call outer 3
+ *   Error 42 running ".build/main.rexx", line 9: Arithmetic overflow/underflow
+ *   Error 42.3: Arithmetic overflow; divisor must not be zero
+ */
+static char **error_text;
+static int error_text_count;
+
 static void other_trace_text(const char *text) {
   fprintf(stderr, "%s\n", text);
+  error_text = realloc(error_text, (error_text_count + 1) * sizeof *error_text);
+  error_text[error_text_count++] = strdup(text);
 }
 
 /*
@@ -522,7 +535,78 @@ static APIRET APIENTRY worlds_call(PCSZ name, ULONG argc, PRXSTRING argv, PCSZ q
   return 0;
 }
 
-static void at_end(LONG rc) {}
+/* The name of the routine that holds a line of the student's file, or "" for the main program. */
+static void put_routine(int line) {
+  const char *s = student_source, *end = student_source + student_length;
+  const char *name = NULL;
+  size_t length = 0;
+  for (int n = 1; s < end && n <= line; n++) {
+    const char *eol = memchr(s, '\n', end - s);
+    if (!eol) eol = end;
+    const char *t = s;
+    while (t < eol && (*t == ' ' || *t == '\t')) t++;
+    const char *start = t;
+    while (t < eol && symbol_char(*t)) t++;
+    if (t > start && t < eol && *t == ':') { name = start; length = t - start; }
+    s = eol + 1;
+  }
+  if (name) put_field(name, length);
+}
+
+static void send_error(void) {
+  int line = 0;
+  char type[64] = "", *message = NULL, *detail = NULL;
+  for (int i = 0; i < error_text_count; i++) {
+    const char *t = error_text[i];
+    int number, sub;
+    char *colon;
+    if (sscanf(t, "Error %d.%d: ", &number, &sub) == 2 && (colon = strstr(t, ": "))) {
+      snprintf(type, sizeof type, "Error %d.%d", number, sub);
+      detail = colon + 2;
+    } else if (sscanf(t, "Error %d running ", &number) == 1) {
+      snprintf(type, sizeof type, "Error %d", number);
+      const char *at = strstr(t, "\", line ");
+      if (at) line = atoi(at + 8);
+      colon = strstr(at ? at : t, ": ");
+      if (colon) message = colon + 2;
+    }
+  }
+  if (!type[0]) return;
+  /* The innermost frame in the student's file gives the line, if the error is inside a library. */
+  if (!is_student_line(line)) {
+    line = 0;
+    for (int i = 0; i < error_text_count && !line; i++) {
+      int l;
+      if (sscanf(error_text[i], " %d +++", &l) == 1 && is_student_line(l)) line = l;
+    }
+  }
+  fputs("@error_raised\truntime", calls);
+  put_line_number(line);
+  fputc('\t', calls);
+  put_field(type, strlen(type));
+  fputc('\t', calls);
+  const char *text = detail ? detail : message ? message : "";
+  put_field(text, strlen(text));
+  fputs("\tfile\tmain.rexx\traw\t", calls);
+  for (int i = 0; i < error_text_count; i++) {
+    if (i) put_field("\n", 1);
+    put_field(error_text[i], strlen(error_text[i]));
+  }
+  fputc('\n', calls);
+  /* Regina writes the traceback innermost first, which is the order the frames go in. */
+  for (int i = 0; i < error_text_count; i++) {
+    int l;
+    if (sscanf(error_text[i], " %d +++", &l) != 1 || !is_student_line(l)) continue;
+    fprintf(calls, "@error_frame_added\t%d\tmain.rexx\t", l);
+    put_routine(l);
+    fputc('\n', calls);
+  }
+}
+
+/* RexxStart gives a negative code when the program stopped with an error. */
+static void at_end(LONG rc) {
+  if (rc < 0 && calls) send_error();
+}
 
 /* ---------- Main ---------- */
 
