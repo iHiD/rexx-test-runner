@@ -16,7 +16,7 @@ set -uo pipefail
 # bin/run-program.sh sends this line before the program starts.
 features=$'tests.results_per_test\ttests.task_ids\tprograms.stdout'
 if command -v worlds-host > /dev/null; then
-  features+=$'\tprograms.executed_lines'
+  features+=$'\tprograms.executed_lines\tprograms.stdout_per_line'
 fi
 launched=$'@launched\t'"${features}"$'\n'
 exit_code=0
@@ -83,11 +83,11 @@ report "${name}" "output" "" "${build_output}" &&
   echo "${name}: passed"
 
 check "calls carry their lines and replies reach the program" \
-  "${launched}"$'program_started\t0\nmove\t2\ncan_move\t3\nturn_left\t4\nmove\t13\nmove\t13\n' "finished" 3 \
+  "${launched}"$'program_started\t0\nmove\t2\ncan_move\t3\nturn_left\t4\nmove\t13\nmove\t13\n@stdout_written\t8\tfinished\\n\n' "" 3 \
   'ok' 'ok' 'ok\ttrue'
 
 check "a false reply takes the other branch" \
-  "${launched}"$'program_started\t0\nmove\t2\ncan_move\t3\nturn_right\t6\nmove\t13\nmove\t13\n' "finished" 3 \
+  "${launched}"$'program_started\t0\nmove\t2\ncan_move\t3\nturn_right\t6\nmove\t13\nmove\t13\n@stdout_written\t8\tfinished\\n\n' "" 3 \
   'ok' 'ok' 'ok\tfalse'
 
 check "an error reply stops the program with exit code 1" \
@@ -102,8 +102,8 @@ if command -v worlds-host > /dev/null; then
   program_dir="$(copy_program lines)"
   bin/build-program.sh "${program_dir}" > /dev/null 2>&1
   TRACED=1 check "the trace reports each line and the variables it changes" \
-    "${launched}"$'program_started\t0\n@line_started\t2\n@line_started\t7\n@line_started\t8\n@variable_changed\t8\tcount\t2\n@line_started\t9\n@variable_changed\t9\tmoved\t0\n@line_started\t10\n@line_started\t11\nmove\t11\n@line_started\t12\n@variable_changed\t12\tmoved\t1\n@line_started\t13\n@line_started\t10\n@line_started\t11\nmove\t11\n@line_started\t12\n@variable_changed\t12\tmoved\t2\n@line_started\t13\n@line_started\t10\n@line_started\t14\n@variable_changed\t2\tsteps\t2\n@line_started\t3\nmove\t3\n@line_started\t3\nmove\t3\n@line_started\t4\n@line_started\t5\n' \
-    "walked 2" 0
+    "${launched}"$'program_started\t0\n@line_started\t2\n@line_started\t7\n@line_started\t8\n@variable_changed\t8\tcount\t2\n@line_started\t9\n@variable_changed\t9\tmoved\t0\n@line_started\t10\n@line_started\t11\nmove\t11\n@line_started\t12\n@variable_changed\t12\tmoved\t1\n@line_started\t13\n@line_started\t10\n@line_started\t11\nmove\t11\n@line_started\t12\n@variable_changed\t12\tmoved\t2\n@line_started\t13\n@line_started\t10\n@line_started\t14\n@variable_changed\t2\tsteps\t2\n@line_started\t3\nmove\t3\n@line_started\t3\nmove\t3\n@line_started\t4\n@stdout_written\t4\twalked 2\\n\n@line_started\t5\n' \
+    "" 0
 
   program_dir="$(copy_program limit)"
   bin/build-program.sh "${program_dir}" > /dev/null 2>&1
@@ -118,7 +118,7 @@ if command -v worlds-host > /dev/null; then
   wait
   report "${name}" "lines started" 10000 "$(grep -c '^@line_started' <<< "${events}")" &&
     report "${name}" "last event" $'@lines_stopped\t3' "$(grep '^@lines' <<< "${events}")" &&
-    report "${name}" "output" "50005000" "$(cat "${pipe_dir}/output")" &&
+    report "${name}" "print" $'@stdout_written\t6\t50005000\\n' "$(grep '^@stdout' <<< "${events}")" &&
     echo "${name}: passed"
 fi
 

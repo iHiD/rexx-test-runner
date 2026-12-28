@@ -24,7 +24,7 @@ fi
 # The image builds worlds-host, which traces the program as it runs.
 features=$'tests.results_per_test\ttests.task_ids\tprograms.stdout'
 if command -v worlds-host > /dev/null; then
-    features+=$'\tprograms.executed_lines'
+    features+=$'\tprograms.executed_lines\tprograms.stdout_per_line'
 fi
 
 # The program inherits this open end of the calls pipe, so a caller that reads

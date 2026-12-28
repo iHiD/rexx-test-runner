@@ -413,6 +413,24 @@ static void finish_returns(int indent, int label) {
   }
 }
 
+/*
+ * The student's line that is running. While a library routine runs, it is the
+ * caller's line. Once a routine's return has run, its caller's line is
+ * running, so "say f(2)" names its own line after f's lines.
+ */
+static int current_line(void) {
+  int d = depth;
+  for (int i = level_count - 1; i > 0; i--) {
+    if (!levels[i].routine) continue;
+    if (!levels[i].returning) break;
+    d--;
+  }
+  for (int i = d; i >= 0; i--) {
+    if (is_student_line(frames[i].line)) return frames[i].line;
+  }
+  return 0;
+}
+
 static int starts_with_word(const char *clause, const char *word) {
   size_t n = strlen(word);
   return !strncasecmp(clause, word, n) && (clause[n] == 0 || clause[n] == ' ');
@@ -491,9 +509,16 @@ static LONG APIENTRY io_exit(LONG function, LONG subfunction, PEXIT parameters) 
   return RXEXIT_NOT_HANDLED;
 }
 
-/* A say reaches standard output as it would without the host. */
+/* Each say is sent as @stdout_written with the student's line that is running, and doesn't reach standard output. */
 static LONG APIENTRY say_text(const char *text, size_t length) {
-  return RXEXIT_NOT_HANDLED;
+  if (!calls) return RXEXIT_NOT_HANDLED;
+  fputs("@stdout_written", calls);
+  put_line_number(current_line());
+  fputc('\t', calls);
+  put_field(text, length);
+  put_field("\n", 1);
+  fputc('\n', calls);
+  return RXEXIT_HANDLED;
 }
 
 static char *read_reply(void) {
