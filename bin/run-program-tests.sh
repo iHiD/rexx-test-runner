@@ -16,7 +16,7 @@ set -uo pipefail
 # bin/run-program.sh sends this line before the program starts.
 features=$'tests.results_per_test\ttests.task_ids\tprograms.stdout'
 if command -v worlds-host > /dev/null; then
-  features+=$'\tprograms.executed_lines\tprograms.stdout_per_line'
+  features+=$'\tprograms.executed_lines\tprograms.stdout_per_line\tprograms.structured_errors'
 fi
 launched=$'@launched\t'"${features}"$'\n'
 exit_code=0
@@ -132,6 +132,53 @@ else
   echo "${name}: failed"
   echo "exit code ${build_exit_code}, output: ${build_output}"
   exit_code=1
+fi
+
+# Builds a program with a stand-in caller, and prints the events the build sends.
+function build_events {
+  local pipe_dir
+  pipe_dir="$(mktemp -d)"
+  mkfifo "${pipe_dir}/calls"
+  cat "${pipe_dir}/calls" > "${pipe_dir}/events" &
+  local reader=$!
+  exec 5> "${pipe_dir}/calls"
+  INTEROP_CALLS="${pipe_dir}/calls" bin/build-program.sh "${1}" > /dev/null 2>&1
+  exec 5>&-
+  wait "${reader}"
+  cat "${pipe_dir}/events"
+}
+
+if command -v worlds-host > /dev/null; then
+  program_dir="$(copy_program syntax-error)"
+  name="a syntax error is sent as an event"
+  report "${name}" "event" $'@error_raised\tsyntax\t2\tError 64.1\tSyntax error\tfile\tmain.rexx' \
+    "$(build_events "${program_dir}" | grep '^@error_raised' | cut -f 1-7)" &&
+    echo "${name}: passed"
+
+  program_dir="$(copy_program missing-end)"
+  name="a missing END names the last line of main.rexx"
+  report "${name}" "event" $'@error_raised\tsyntax\t3\tError 14\tIncomplete DO/SELECT/IF\tfile\tmain.rexx' \
+    "$(build_events "${program_dir}" | grep '^@error_raised' | cut -f 1-7)" &&
+    echo "${name}: passed"
+
+  program_dir="$(copy_program runtime-error)"
+  bin/build-program.sh "${program_dir}" > /dev/null 2>&1
+  name="a runtime error is sent with a frame for each routine"
+  pipe_dir="$(mktemp -d)"
+  mkfifo "${pipe_dir}/calls" "${pipe_dir}/replies"
+  INTEROP_CALLS="${pipe_dir}/calls" INTEROP_REPLIES="${pipe_dir}/replies" \
+    bin/run-program.sh "${program_dir}" > "${pipe_dir}/output" 2>&1 &
+  exec 3< "${pipe_dir}/calls" 4> "${pipe_dir}/replies"
+  events="$(while IFS= read -r line <&3; do echo "${line}"; [[ "${line}" == @* ]] || printf 'ok\n' >&4; done)"
+  exec 3<&- 4>&-
+  wait $!
+  run_exit_code=$?
+  report "${name}" "error" $'@error_raised\truntime\t7\tError 42.3\tArithmetic overflow; divisor must not be zero\tfile\tmain.rexx' \
+    "$(grep '^@error_raised' <<< "${events}" | cut -f 1-7)" &&
+    report "${name}" "frames" $'@error_frame_added\t7\tmain.rexx\touter\n@error_frame_added\t2\tmain.rexx\t' \
+      "$(grep '^@error_frame_added' <<< "${events}")" &&
+    report "${name}" "exit code" 214 "${run_exit_code}" &&
+    echo "${name}: passed"
 fi
 
 program_dir="$(copy_program maze)"

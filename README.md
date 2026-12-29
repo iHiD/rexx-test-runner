@@ -84,3 +84,15 @@ A program that runs `trace off` (or another `trace` setting) stops its own line 
 A `say` inside a world's routine names the line that called it.
 Output written with `lineout` or `charout` bypasses the exit and reaches standard output, which the engine shows with no line.
 When `worlds-host` is there, both scripts add `programs.stdout_per_line` to `@launched`.
+
+### Structured errors
+
+`bin/build-program.sh` checks `main.rexx` on its own first, so an error such as a missing `END` names a line of `main.rexx` and not the end of the joined file.
+If the check fails, `bin/syntax-error.awk` turns Regina's report into one `@error_raised` with the kind `syntax`, the line, a type such as `Error 6.3`, the message, `file` and `raw`.
+Regina's grammar errors (`Error 64.1: [Syntax error at line 2]`) have the line only in the second message, and the script reads it from there.
+
+When a program stops with a runtime error, `worlds-host` sends `@error_raised` with the kind `runtime`, the line, a type such as `Error 42.3` and its message.
+Then it sends one `@error_frame_added` for each line of `main.rexx` in Regina's traceback, innermost first.
+Each frame names the routine that holds its line, or nothing for the main program.
+Regina's error text still reaches error output unchanged.
+When `worlds-host` is there, both scripts add `programs.structured_errors` to `@launched`.

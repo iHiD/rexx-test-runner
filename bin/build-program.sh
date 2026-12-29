@@ -30,15 +30,29 @@ fi
 # The image builds worlds-host, which traces the program as it runs.
 features=$'tests.results_per_test\ttests.task_ids\tprograms.stdout'
 if command -v worlds-host > /dev/null; then
-    features+=$'\tprograms.executed_lines\tprograms.stdout_per_line'
+    features+=$'\tprograms.executed_lines\tprograms.stdout_per_line\tprograms.structured_errors'
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
     printf '@launched\t%s\n' "${features}" > "${INTEROP_CALLS}"
 fi
 
+syntax_error_awk="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/syntax-error.awk"
+
 cd "${1}" || exit 1
 mkdir -p .build
+
+# main.rexx is checked on its own first, so an error such as a missing END names a line in it,
+# and not the end of the joined file.
+output="$(regina --compile ./main.rexx /dev/null 2>&1)"
+status=$?
+if [ "${status}" -ne 0 ]; then
+  >&2 echo "${output}"
+  if [ -n "${INTEROP_CALLS:-}" ]; then
+    awk -f "${syntax_error_awk}" <<< "${output}" > "${INTEROP_CALLS}"
+  fi
+  exit "${status}"
+fi
 
 {
   cat main.rexx || exit 1
